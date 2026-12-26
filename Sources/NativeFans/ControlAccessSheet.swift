@@ -9,123 +9,135 @@ struct ControlAccessSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                HStack(spacing: 10) {
-                    Image(systemName: "wind")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Control & Test")
-                            .font(.headline)
-                        Text("Session-only fan control with no background daemon")
+        VStack(alignment: .leading, spacing: 0) {
+            // Sheet header
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "lock.shield")
+                    .font(.title2)
+                    .foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Control & Test")
+                        .font(.headline)
+                    Text("Session-only fan control with no background daemon")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
+
+            Divider()
+
+            // Native grouped sections without nested cards
+            VStack(alignment: .leading, spacing: 16) {
+                // Safety protections section
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Safety protections")
+                        .font(.subheadline.weight(.semibold))
+
+                    safetyRow(
+                        icon: "lock.shield",
+                        title: "On-demand admin permission",
+                        detail: "Prompts only when you apply a fan speed or run Test Fan. Nothing is installed in LaunchDaemons."
+                    )
+                    safetyRow(
+                        icon: "checkmark.seal",
+                        title: "Verified helper binary",
+                        detail: "The helper is SHA-256 verified before launch and accepts commands only from this app session."
+                    )
+                    safetyRow(
+                        icon: "timer",
+                        title: "Automatic return to macOS Auto",
+                        detail: "Requests Auto on quit, sleep, a crash, a 15 s timeout or a CPU average ≥ 95 °C."
+                    )
+                }
+
+                Divider()
+
+                // Bounded Test Fan section
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Test Fan")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Requests up to \(Int(HelperProtocolConstants.defaultTestDeltaRPM)) extra RPM on Fan 0 for \(Int(HelperProtocolConstants.defaultTestDurationSeconds)) seconds, then checks that macOS has resumed control.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Button {
+                            Task {
+                                await model.runTestFan(
+                                    fanIndex: 0,
+                                    deltaRPM: HelperProtocolConstants.defaultTestDeltaRPM,
+                                    durationSeconds: HelperProtocolConstants.defaultTestDurationSeconds
+                                )
+                            }
+                        } label: {
+                            if model.isTestingFan {
+                                HStack(spacing: 6) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Testing…")
+                                }
+                            } else {
+                                Label("Test Fan", systemImage: "waveform.path.ecg")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.accent)
+                        .disabled(model.testFanDisabledReason != nil)
+                    }
+
+                    if let reason = model.testFanDisabledReason {
+                        Label(reason, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if let outcome = model.lastTestOutcome {
+                        Divider()
+                        testOutcomeSection(outcome)
+                    }
+
+                    if let err = model.lastTestError, shouldShowStandaloneTestError(err) {
+                        Label(err, systemImage: "xmark.octagon.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+            }
+            .padding(20)
+
+            Divider()
+
+            HStack {
                 Spacer()
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-
-            Divider()
-
-            // Session-only safety summary
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Safety protections")
-                    .font(.subheadline.weight(.semibold))
-
-                safetyRow(
-                    icon: "lock.shield",
-                    title: "On-demand admin permission",
-                    detail: "Prompts only when you apply a fan speed or run Test Fan. Nothing is installed in LaunchDaemons."
-                )
-                safetyRow(
-                    icon: "checkmark.seal",
-                    title: "Verified helper binary",
-                    detail: "The helper is SHA-256 verified before launch and accepts commands only from this app session."
-                )
-                safetyRow(
-                    icon: "timer",
-                    title: "Automatic return to macOS Auto",
-                    detail: "Requests Auto on quit, sleep, a crash, a 15 s timeout or a CPU average ≥ 95 °C."
-                )
-            }
-
-            Divider()
-
-            // Bounded Test Fan section
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Test Fan")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Requests up to \(Int(HelperProtocolConstants.defaultTestDeltaRPM)) extra RPM on Fan 0 for \(Int(HelperProtocolConstants.defaultTestDurationSeconds)) seconds, then checks that macOS has resumed control.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button {
-                        Task {
-                            await model.runTestFan(
-                                fanIndex: 0,
-                                deltaRPM: HelperProtocolConstants.defaultTestDeltaRPM,
-                                durationSeconds: HelperProtocolConstants.defaultTestDurationSeconds
-                            )
-                        }
-                    } label: {
-                        if model.isTestingFan {
-                            HStack(spacing: 6) {
-                                ProgressView().controlSize(.small)
-                                Text("Testing…")
-                            }
-                        } else {
-                            Label("Test Fan", systemImage: "waveform.path.ecg")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
-                    .disabled(model.testFanDisabledReason != nil)
-                }
-
-                if let reason = model.testFanDisabledReason {
-                    Label(reason, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let outcome = model.lastTestOutcome {
-                    testOutcomeCard(outcome)
-                }
-
-                if let err = model.lastTestError, shouldShowStandaloneTestError(err) {
-                    Label(err, systemImage: "xmark.octagon.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(14)
-            .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Theme.border, lineWidth: 1)
-            )
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(20)
-        .frame(width: 540)
+        .frame(width: 520)
     }
 
     private func safetyRow(icon: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
                 .foregroundStyle(Theme.accent)
-                .frame(width: 18)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.caption.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                .frame(width: 18, alignment: .center)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -139,7 +151,7 @@ struct ControlAccessSheet: View {
         return true
     }
 
-    private func testOutcomeCard(_ outcome: FanTestOutcome) -> some View {
+    private func testOutcomeSection(_ outcome: FanTestOutcome) -> some View {
         let status = model.lastTestReleaseStatus
         let noRPMRise = outcome.peakRPM <= outcome.beforeRPM
         let releaseLabel: String
@@ -204,14 +216,24 @@ struct ControlAccessSheet: View {
         }
 
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 14) {
-                testMetric("Before", "\(FanReading.safeRPMText(outcome.beforeRPM)) RPM")
-                testMetric("Target", "\(FanReading.safeRPMText(outcome.targetRPM)) RPM")
-                testMetric("Peak", "\(FanReading.safeRPMText(outcome.peakRPM)) RPM")
-                testMetric("Release", releaseLabel, color: statusColor)
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 2) {
+                GridRow {
+                    Text("Before").font(.caption2).foregroundStyle(.secondary)
+                    Text("Target").font(.caption2).foregroundStyle(.secondary)
+                    Text("Peak").font(.caption2).foregroundStyle(.secondary)
+                    Text("Release").font(.caption2).foregroundStyle(.secondary)
+                }
+                GridRow {
+                    Text("\(FanReading.safeRPMText(outcome.beforeRPM)) RPM").font(.caption.weight(.semibold).monospacedDigit())
+                    Text("\(FanReading.safeRPMText(outcome.targetRPM)) RPM").font(.caption.weight(.semibold).monospacedDigit())
+                    Text("\(FanReading.safeRPMText(outcome.peakRPM)) RPM").font(.caption.weight(.semibold).monospacedDigit())
+                    Text(releaseLabel).font(.caption.weight(.semibold)).foregroundStyle(statusColor)
+                }
             }
+
             HStack(alignment: .top, spacing: 6) {
                 Image(systemName: statusIcon)
+                    .font(.caption)
                     .foregroundStyle(statusColor)
                 Text(statusMessage)
                     .font(.caption)
@@ -219,15 +241,5 @@ struct ControlAccessSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
-        .background(Theme.subtleSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    private func testMetric(_ title: String, _ value: String, color: Color = .primary) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(color)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

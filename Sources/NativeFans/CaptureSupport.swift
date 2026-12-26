@@ -46,7 +46,12 @@ enum DebugCaptureRunner {
                     onQuit: {}
                 )
                 .environment(\.colorScheme, appearanceMode == "dark" ? .dark : .light)
-                rendered = renderView(view, size: NSSize(width: 288, height: 390), appearance: appearance)
+                let host = NSHostingView(rootView: view)
+                host.appearance = appearance
+                let ideal = host.fittingSize
+                let fitting = NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: ideal.width, height: 0))
+                let size = NSSize(width: ideal.width, height: max(1, fitting.height))
+                rendered = renderMenuView(view, size: size, appearance: appearance)
             } else {
                 var pendingDelete: FanProfile?
                 var showSheet = false
@@ -116,6 +121,43 @@ enum DebugCaptureRunner {
                 exit(1)
             }
         }
+    }
+
+    private static func renderMenuView<V: View>(_ view: V, size: NSSize, appearance: NSAppearance?) -> NSImage? {
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        hosting.appearance = appearance
+
+        let visualEffect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        visualEffect.material = .popover
+        visualEffect.blendingMode = .withinWindow
+        visualEffect.state = .active
+        visualEffect.appearance = appearance
+        hosting.autoresizingMask = [.width, .height]
+        visualEffect.addSubview(hosting)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.appearance = appearance
+        window.isOpaque = false
+        window.backgroundColor = .windowBackgroundColor
+        window.contentView = visualEffect
+        window.layoutIfNeeded()
+        visualEffect.layoutSubtreeIfNeeded()
+
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+
+        guard let rep = visualEffect.bitmapImageRepForCachingDisplay(in: visualEffect.bounds) else {
+            return nil
+        }
+        visualEffect.cacheDisplay(in: visualEffect.bounds, to: rep)
+        let img = NSImage(size: size)
+        img.addRepresentation(rep)
+        return img
     }
 
     private static func renderView<V: View>(_ view: V, size: NSSize, appearance: NSAppearance?) -> NSImage? {
