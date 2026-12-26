@@ -243,7 +243,7 @@ private func runSignalChildTest(signalName: String, signalNumber: Int32) throws 
 struct HelperRuntimeDispatchTests {
     @Test("Production watchdog registered from @MainActor survives multiple ticks and expires lease while socket read is blocked")
     @MainActor
-    func watchdogRegisteredFromMainActorSurvivesTicksAndExpiresBlockedClient() throws {
+    func watchdogRegisteredFromMainActorSurvivesTicksAndExpiresBlockedClient() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("nf-wd-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -321,12 +321,16 @@ struct HelperRuntimeDispatchTests {
         }
         defer { watchdog.cancel() }
 
-        // Wait for lease expiration while socket read is blocked on the silent clientFD
-        let waitExpired = expiredSem.wait(timeout: .now() + .seconds(3))
+        // Registration must happen on MainActor. Waiting there would stall unrelated
+        // shutdown tests for the entire lease when Swift Testing runs them in parallel.
+        let (waitExpired, waitServer) = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let expired = expiredSem.wait(timeout: .now() + .seconds(3))
+                let stopped = serverFinished.wait(timeout: .now() + .seconds(2))
+                continuation.resume(returning: (expired, stopped))
+            }
+        }
         #expect(waitExpired == .success)
-
-        // Blocking server loop must have woken up and exited cleanly once performRelease closed activeClient
-        let waitServer = serverFinished.wait(timeout: .now() + .seconds(2))
         #expect(waitServer == .success)
 
         // Overlapping / repeat performRelease calls must be idempotent and never run cleanup twice
