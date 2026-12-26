@@ -1,0 +1,20 @@
+version = 1
+name = "Native Fans"
+
+[setup]
+script = "swift package resolve"
+
+[[actions]]
+name = "Build and Run"
+icon = "play"
+command = "script/build_and_run.sh"
+
+[[actions]]
+name = "Test"
+icon = "test"
+command = "swift test"
+
+[[actions]]
+name = "Probe Hardware (Read-Only)"
+icon = "tool"
+command = "swift run nativefans-probe --json"

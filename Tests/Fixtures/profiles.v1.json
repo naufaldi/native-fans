@@ -1,0 +1,40 @@
+{
+  "profiles" : [
+    {
+      "fanModes" : {
+
+      },
+      "id" : "builtin.auto",
+      "isBuiltIn" : true,
+      "name" : "Auto (macOS)"
+    },
+    {
+      "fanModes" : {
+        "0" : {
+          "fixed" : {
+            "rpm" : 1800
+          }
+        }
+      },
+      "id" : "profile.quiet",
+      "isBuiltIn" : false,
+      "name" : "Quiet Desk"
+    },
+    {
+      "fanModes" : {
+        "0" : {
+          "sensor" : {
+            "fullTemp" : 85,
+            "sensorId" : "cpu.performance.average",
+            "startTemp" : 45
+          }
+        }
+      },
+      "id" : "profile.cool-cpu",
+      "isBuiltIn" : false,
+      "name" : "Cool CPU Ramp"
+    }
+  ],
+  "schemaVersion" : 1,
+  "selectedProfileID" : "profile.cool-cpu"
+}
