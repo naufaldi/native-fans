@@ -8,7 +8,9 @@ Native Fans is a SwiftUI menu bar app. You can check RPM and temperature without
 
 [Download a release](https://github.com/naufaldi/native-fans/releases) · [Build from source](#build-from-source) · [How control works](#how-control-works)
 
-![Native Fans with macOS in Auto, a CPU temperature curve ready to apply, two saved profiles, and live sensor readings](https://raw.githubusercontent.com/naufaldi/native-fans/main/docs/dashboard.png)
+![Native Fans in light mode with macOS Auto active and a draft CPU temperature curve using simulated readings](https://raw.githubusercontent.com/naufaldi/native-fans/v0.2.0/docs/dashboard.png)
+
+Use **Control** (⌘1) to edit a fan, **Sensors** (⌘2) to search temperatures, and **Profiles** (⌘3) to manage presets. The example above uses simulated readings.
 
 macOS can stop the fan entirely when the Mac is cool. A reading of 0 RPM in Auto can be normal even when the minimum manual speed is higher.
 
@@ -27,9 +29,9 @@ Use an Apple silicon Mac with macOS 14 or later. Native Fans reads the hardware 
 
 Physical checks so far cover the 13-inch M1 MacBook Pro. Compatibility checks for other models use [public temperature samples](https://github.com/dkorunic/iSMC/tree/28a7cf18a32911de041bd14f97f0734417fa22eb/internal/reports), hardware documentation, and simulated fan configurations. Those checks cannot confirm that a specific Mac will accept RPM changes.
 
-Manual control is experimental. During an early M1 test the hardware reported Auto and then switched to Manual. The target RPM was never applied. Returning to Auto required a separate controller. Native Fans now waits for Manual before sending a target, watches for delayed transitions during recovery and checks the result against fresh fan readings. See the [release notes](https://github.com/naufaldi/native-fans/releases/tag/v0.1.0) for the hardware checks completed on this version.
+Manual control is experimental. During an early M1 test the hardware reported Auto and then switched to Manual. Returning to Auto required a separate controller. A later test ended in a watchdog crash and the backup process restored Auto. The [first preview](https://github.com/naufaldi/native-fans/releases/tag/v0.1.0) includes fixes for those failures. The [0.2.0 preview](https://github.com/naufaldi/native-fans/releases/tag/v0.2.0) changes the interface and keeps the same fan controller. Sustained RPM control and recovery on this version have only been tested in simulation.
 
-To check your Mac without changing fan settings, open **Dashboard** and **Sensors**. You can also run the read-only probe. For a copy in your personal Applications folder, run
+To check your Mac without changing fan settings, open **Control** and **Sensors**. You can also run the read-only probe. For a copy in your personal Applications folder, run
 
 ```sh
 "$HOME/Applications/NativeFans.app/Contents/MacOS/nativefans-probe" --json
@@ -48,7 +50,7 @@ Unzip the archive and move `NativeFans.app` to your Applications folder. The app
 Use Xcode 16 or later with the Swift 6 toolchain. The package has no external dependencies. Run these commands from Terminal.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/naufaldi/native-fans.git
+git clone --branch v0.2.0 https://github.com/naufaldi/native-fans.git
 cd native-fans
 scripts/build-app.sh
 open build/NativeFans.app
