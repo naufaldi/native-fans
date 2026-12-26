@@ -22,10 +22,16 @@
     <string>0.2.0</string>
     <key>CFBundleVersion</key>
     <string>2</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <key>MDItemDescription</key>
+    <string>Monitor fan speeds and temperatures and save fan profiles on Apple silicon Macs. Manual control is experimental.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright (c) 2026 Naufaldi</string>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
     <key>NSSupportsSuddenTermination</key>
