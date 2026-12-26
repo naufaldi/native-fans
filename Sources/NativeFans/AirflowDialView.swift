@@ -18,7 +18,7 @@ struct AirflowDialView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private var reduceMotion: Bool {
-        systemReduceMotion || Theme.isReduceMotionOverridden
+        Motion.isReduced(systemReduceMotion)
     }
 
     private var normalizedSpeed: Double {
@@ -80,23 +80,23 @@ struct AirflowDialView: View {
                 Circle()
                     .fill(Color.primary)
                     .frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(Theme.cardBackground, lineWidth: 1.5))
+                    .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                     .offset(x: cos(rad) * radius, y: sin(rad) * radius)
             }
 
             // Clear large live RPM number centered inside the airflow dial (no per-tick text interpolation)
             VStack(spacing: 1) {
                 Text(FanReading.safeRPMText(rpm))
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
+                    .font(.system(size: max(24, size * 0.205), weight: .semibold, design: .rounded))
                     .monospacedDigit()
                 Text("RPM")
-                    .font(.caption.weight(.semibold))
-                    .tracking(1.2)
+                    .font(.caption2.weight(.semibold))
+                    .tracking(1.1)
                     .foregroundStyle(Theme.accent)
                 Text("\(Int((normalizedSpeed * 100).rounded()))% range")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .padding(.top, 2)
+                    .padding(.top, 1)
             }
         }
         .frame(width: size, height: size)

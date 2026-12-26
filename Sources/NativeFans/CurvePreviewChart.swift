@@ -35,7 +35,9 @@ struct CurvePreviewChart: View {
                 if let liveTemp, let target = liveTargetRPM {
                     Text("\(sensorName): \(String(format: "%.1f", liveTemp)) °C → \(FanReading.safeRPMText(target)) RPM")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
 
@@ -144,14 +146,10 @@ struct CurvePreviewChart: View {
                     }
                 }
             }
-            .frame(height: 90)
+            .frame(height: 92)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Theme.subtleSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Theme.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
             )
         }
         .accessibilityElement(children: .ignore)

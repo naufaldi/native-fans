@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import FanCore
+import SMCKit
 
 /// Shared destructive confirmation view used by both ProfilesView and DebugCaptureRunner.
 struct ProfileDeleteConfirmView: View {
@@ -9,17 +10,21 @@ struct ProfileDeleteConfirmView: View {
     let onConfirmDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "trash.circle.fill")
-                    .font(.title2)
+                    .font(.system(size: 28))
                     .foregroundStyle(.red)
-                Text("Delete \"\(profile.name)\"?")
-                    .font(.headline)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Delete \"\(profile.name)\"?")
+                        .font(.headline)
+                    Text("This removes the saved profile. Hardware fan speeds are not affected.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Text("This removes the saved profile from profiles.json. Hardware fan speeds are not affected.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+
             HStack {
                 Spacer()
                 Button("Cancel") {
@@ -35,7 +40,7 @@ struct ProfileDeleteConfirmView: View {
             }
         }
         .padding(20)
-        .frame(width: 360)
+        .frame(width: 380)
     }
 }
 
@@ -53,6 +58,12 @@ struct ProfilesView: View {
     @State private var pendingImportData: Data?
     @State private var showImportModeDialog = false
 
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private var reduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion)
+    }
+
     private var competitorBannerText: String {
         if model.hasKnownCompetitorApp, let name = model.competitorStatus.competitorName {
             return "\(name) is running – applying profiles is disabled, but you can create, edit, rename, delete, import, or export profiles."
@@ -62,16 +73,46 @@ struct ProfilesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Profiles")
-                        .font(.headline)
-                    Text("Portable JSON profiles stored in Application Support/NativeFans/profiles.json")
+            if model.competitorStatus.detected {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(Theme.warningText)
+                    Text(competitorBannerText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Spacer()
                 }
-                Spacer()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            }
+
+            List {
+                ForEach(model.profilesDocument.profiles) { profile in
+                    profileRow(profile)
+                        .contextMenu {
+                            profileContextMenu(for: profile)
+                        }
+                        .accessibilityActions {
+                            // macOS can expose a List row as a single accessibility element.
+                            profileContextMenu(for: profile)
+                        }
+                }
+            }
+            .listStyle(.inset)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .automatic) {
+                Button {
+                    showImporter = true
+                } label: {
+                    Label("Import", systemImage: "square.and.arrow.down")
+                }
+                .help("Import Profiles…")
+
                 Button {
                     do {
                         let data = try model.exportProfilesData()
@@ -83,14 +124,7 @@ struct ProfilesView: View {
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
-                .controlSize(.small)
-
-                Button {
-                    showImporter = true
-                } label: {
-                    Label("Import", systemImage: "square.and.arrow.down")
-                }
-                .controlSize(.small)
+                .help("Export Profiles…")
 
                 Button {
                     nameInput = ""
@@ -99,46 +133,21 @@ struct ProfilesView: View {
                 } label: {
                     Label("New from Draft", systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-
-            Divider()
-
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    if model.competitorStatus.detected {
-                        HStack(spacing: 8) {
-                            Image(systemName: "info.circle.fill")
-                                .foregroundStyle(.orange)
-                            Text(competitorBannerText)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .padding(10)
-                        .background(Color.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-
-                    ForEach(model.profilesDocument.profiles) { profile in
-                        profileRow(profile)
-                    }
-                }
-                .padding(20)
+                .help("New Profile from Current Draft")
             }
         }
-        .background(Theme.canvasBackground)
         .sheet(isPresented: $showNewSheet) {
             profileNameSheet(title: "New Profile from Current Draft", actionTitle: "Create") {
-                _ = try model.saveDraftAsNewProfile(name: nameInput)
+                try Motion.animate(Motion.list, reduced: reduceMotion) {
+                    _ = try model.saveDraftAsNewProfile(name: nameInput)
+                }
             }
         }
         .sheet(item: $renamingProfile) { profile in
             profileNameSheet(title: "Rename '\(profile.name)'", actionTitle: "Save") {
-                try model.renameProfile(id: profile.id, newName: nameInput)
+                try Motion.animate(Motion.list, reduced: reduceMotion) {
+                    try model.renameProfile(id: profile.id, newName: nameInput)
+                }
             }
         }
         .sheet(item: $pendingDeleteProfile) { profile in
@@ -147,7 +156,9 @@ struct ProfilesView: View {
                 onCancel: { pendingDeleteProfile = nil },
                 onConfirmDelete: {
                     do {
-                        try model.deleteProfile(id: profile.id)
+                        try Motion.animate(Motion.list, reduced: reduceMotion) {
+                            try model.deleteProfile(id: profile.id)
+                        }
                     } catch {
                         model.reportError(title: "Could not delete profile", detail: error.localizedDescription)
                     }
@@ -216,7 +227,9 @@ struct ProfilesView: View {
 
     private func performImport(_ data: Data, mode: ProfileImportMode) {
         do {
-            try model.importProfilesData(data, mode: mode)
+            try Motion.animate(Motion.list, reduced: reduceMotion) {
+                try model.importProfilesData(data, mode: mode)
+            }
         } catch {
             model.reportError(title: "Import failed", detail: error.localizedDescription)
         }
@@ -230,40 +243,41 @@ struct ProfilesView: View {
         let portability = ProfilePortability.evaluate(profile: profile, fans: model.fans, sensors: model.sensors)
         let unavailableEntries = portability.filter { !$0.isAvailable }
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: profile.isBuiltIn ? "checkmark.shield.fill" : "slider.horizontal.3")
-                    .font(.title3)
-                    .foregroundStyle(isAppliedOnHW ? Theme.accent : .secondary)
-                    .frame(width: 28)
+                Image(systemName: profile.isBuiltIn ? "lock.fill" : "slider.horizontal.3")
+                    .font(.body)
+                    .foregroundStyle(isAppliedOnHW ? Theme.accentText : .secondary)
+                    .frame(width: 20, alignment: .center)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(profile.name)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.medium))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(profile.name)
 
-                        if profile.isBuiltIn {
-                            badge("Built-in", color: .secondary)
-                        }
                         if isAppliedOnHW {
-                            badge("Active on Hardware", color: Theme.accent)
+                            Label("Active", systemImage: "checkmark")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Theme.accentText)
                         } else if isSelectedDraft {
-                            badge("Selected in Draft", color: .blue)
-                        } else {
-                            badge("Saved Profile", color: .secondary)
+                            Text("In Draft")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Theme.warningText)
                         }
                     }
 
-                    Text(profileSummary(profile))
+                    Text(profile.isBuiltIn ? "Built-in · \(profileSummary(profile))" : profileSummary(profile))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
 
-                Spacer()
+                Spacer(minLength: 12)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Button("Load Draft") {
                         model.loadProfileIntoDraft(profile)
                         model.selectedTab = .dashboard
@@ -274,35 +288,22 @@ struct ProfilesView: View {
                     Button("Apply") {
                         Task { await model.selectAndApplyProfile(profile) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(!model.canApplyProfile(profile))
 
                     if !profile.isBuiltIn {
                         Menu {
-                            Button("Update with Current Draft") {
-                                do {
-                                    try model.updateProfileFromDraft(id: profile.id)
-                                } catch {
-                                    model.reportError(title: "Could not update profile", detail: error.localizedDescription)
-                                }
-                            }
-                            Button("Rename…") {
-                                nameInput = profile.name
-                                formError = nil
-                                renamingProfile = profile
-                            }
-                            Divider()
-                            Button("Delete…", role: .destructive) {
-                                pendingDeleteProfile = profile
-                            }
+                            customProfileMenuItems(for: profile)
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
                         .menuStyle(.borderlessButton)
-                        .frame(width: 26)
+                        .menuIndicator(.hidden)
+                        .frame(width: 24)
                         .accessibilityLabel("Actions for \(profile.name)")
+                    } else {
+                        Color.clear.frame(width: 24, height: 1)
                     }
                 }
             }
@@ -311,29 +312,53 @@ struct ProfilesView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption2)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.warningText)
                     Text(unavailableEntries.compactMap(\.unavailableReason).joined(separator: "; ") + " (treated as Auto on apply)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.leading, 40)
+                .padding(.leading, 32)
             }
         }
-        .padding(14)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelectedDraft ? Theme.accent.opacity(0.45) : Theme.border, lineWidth: 1)
-        )
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
     }
 
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.12), in: Capsule())
+    @ViewBuilder
+    private func profileContextMenu(for profile: FanProfile) -> some View {
+        Button("Load Draft") {
+            model.loadProfileIntoDraft(profile)
+            model.selectedTab = .dashboard
+        }
+        Button("Apply") {
+            Task { await model.selectAndApplyProfile(profile) }
+        }
+        .disabled(!model.canApplyProfile(profile))
+
+        if !profile.isBuiltIn {
+            Divider()
+            customProfileMenuItems(for: profile)
+        }
+    }
+
+    @ViewBuilder
+    private func customProfileMenuItems(for profile: FanProfile) -> some View {
+        Button("Update with Current Draft") {
+            do {
+                try model.updateProfileFromDraft(id: profile.id)
+            } catch {
+                model.reportError(title: "Could not update profile", detail: error.localizedDescription)
+            }
+        }
+        Button("Rename…") {
+            nameInput = profile.name
+            formError = nil
+            renamingProfile = profile
+        }
+        Divider()
+        Button("Delete…", role: .destructive) {
+            pendingDeleteProfile = profile
+        }
     }
 
     private func profileSummary(_ profile: FanProfile) -> String {
@@ -341,18 +366,32 @@ struct ProfilesView: View {
             return "All fans managed by macOS default thermal curve"
         }
         return profile.fanModes.sorted(by: { $0.key < $1.key }).map { key, mode in
-            "Fan \(key): \(mode.shortDescription)"
-        }.joined(separator: " • ")
+            let name = model.fans.first { String($0.index) == key }?.name ?? "Fan \(key)"
+            if case .sensor(let id, let start, let full) = mode,
+               let sensor = model.sensors.first(where: { $0.id == id }) {
+                return "\(name) · \(sensor.name) · \(FanReading.safeTempIntText(start))–\(FanReading.safeTempIntText(full)) °C"
+            }
+            return "\(name) · \(mode.shortDescription)"
+        }.joined(separator: " · ")
     }
 
     private func profileNameSheet(title: String, actionTitle: String, onSubmit: @escaping () throws -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.headline)
-            TextField("Profile name (max 40 chars)", text: $nameInput)
-                .textFieldStyle(.roundedBorder)
-            if let formError {
-                Text(formError).font(.caption).foregroundStyle(.red)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title)
+                .font(.headline)
+
+            Form {
+                TextField("Profile name", text: $nameInput, prompt: Text("Max 40 characters"))
+                    .textFieldStyle(.roundedBorder)
             }
+            .formStyle(.columns)
+
+            if let formError {
+                Text(formError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
             HStack {
                 Spacer()
                 Button("Cancel") {
@@ -360,6 +399,7 @@ struct ProfilesView: View {
                     renamingProfile = nil
                 }
                 .keyboardShortcut(.cancelAction)
+
                 Button(actionTitle) {
                     do {
                         try onSubmit()
@@ -375,7 +415,7 @@ struct ProfilesView: View {
             }
         }
         .padding(20)
-        .frame(width: 340)
+        .frame(width: 360)
     }
 }
 

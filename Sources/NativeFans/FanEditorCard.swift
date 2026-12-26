@@ -12,10 +12,27 @@ struct FanEditorCard: View {
     @State private var showSaveProfileSheet = false
     @State private var newProfileName = ""
     @State private var saveError: String?
+    @State private var presetRevision = 0
+    @State private var draftEditRevision = 0
+    @State private var applyFromPointer: Bool?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private var reduceMotion: Bool {
-        systemReduceMotion || Theme.isReduceMotionOverridden
+        Motion.isReduced(systemReduceMotion)
+    }
+
+    private var applyAnimation: Animation? {
+        applyFromPointer == true && !reduceMotion ? Motion.swap : nil
+    }
+
+    // A thermal release can change isDirty without an edit. Only a pointer
+    // action in the editor should start the badge fade.
+    private func editDraft(_ mode: FanControlMode) {
+        let wasDirty = model.controlDraft.isDirty
+        model.setDraftMode(mode, forFanIndex: fan.index)
+        if wasDirty != model.controlDraft.isDirty && Motion.isPointerActivation {
+            draftEditRevision &+= 1
+        }
     }
 
     private var draftMode: FanControlMode {
@@ -34,65 +51,38 @@ struct FanEditorCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header + Draft / Applied status badge
-            HStack(alignment: .center) {
-                Text("Fan Control")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Control Mode")
+                    .font(.subheadline.weight(.semibold))
 
                 Spacer()
 
-                Group {
-                    if model.controlDraft.isDirty {
-                        Label("Draft – not applied", systemImage: "pencil.circle.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color.orange.opacity(0.13), in: Capsule())
-                    } else if model.ownedFans.contains(fan.index) {
-                        Label("Applied", systemImage: "checkmark.circle.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Theme.accent.opacity(0.13), in: Capsule())
-                    } else {
-                        Label("Idle (Read-Only)", systemImage: "eye.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Theme.subtleSurface, in: Capsule())
-                    }
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.controlDraft.isDirty)
+                Label("Draft – not applied", systemImage: "pencil.circle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.warningText)
+                    .opacity(model.controlDraft.isDirty ? 1 : 0)
+                    .accessibilityHidden(!model.controlDraft.isDirty)
+                    .animation(reduceMotion ? nil : Motion.swap, value: draftEditRevision)
+                    .animation(applyAnimation, value: model.isApplying)
             }
 
             // Mode picker (always enabled for draft editing)
             Picker("Control Mode", selection: Binding(
                 get: { selectedKind },
                 set: { newKind in
-                    let update = {
+                    Motion.animate(Motion.content, reduced: reduceMotion) {
                         switch newKind {
                         case .auto:
-                            model.setDraftMode(.auto, forFanIndex: fan.index)
+                            editDraft(.auto)
                         case .fixed:
                             let safeMin = fan.isValid ? fan.minRPM : 1000
                             let safeMax = fan.isValid ? fan.maxRPM : 6000
                             let initialRPM = max(safeMin, min(safeMax, (safeMin + safeMax) * 0.35))
-                            model.setDraftMode(.fixed(rpm: (initialRPM / 50).rounded() * 50), forFanIndex: fan.index)
+                            editDraft(.fixed(rpm: (initialRPM / 50).rounded() * 50))
                         case .sensor:
-                            model.setDraftMode(
-                                .sensor(sensorId: defaultSensorID, startTemp: 45, fullTemp: 85),
-                                forFanIndex: fan.index
-                            )
+                            editDraft(.sensor(sensorId: defaultSensorID, startTemp: 45, fullTemp: 85))
                         }
-                    }
-                    if reduceMotion {
-                        update()
-                    } else {
-                        withAnimation(.spring(duration: 0.28, bounce: 0.15), update)
                     }
                 }
             )) {
@@ -104,17 +94,24 @@ struct FanEditorCard: View {
             .labelsHidden()
             .accessibilityLabel("Fan control mode")
 
-            // Mode-specific controls
-            Group {
+            // Mode-specific controls in a stable height region so the action row stays anchored
+            ZStack(alignment: .topLeading) {
                 switch draftMode {
                 case .auto:
                     autoDescriptionView
+                        .id(FanControlKind.auto)
+                        .transition(modeTransition)
                 case .fixed(let rpm):
                     fixedEditorView(rpm: rpm)
+                        .id(FanControlKind.fixed)
+                        .transition(modeTransition)
                 case .sensor(let sensorId, let startTemp, let fullTemp):
                     sensorEditorView(sensorId: sensorId, startTemp: startTemp, fullTemp: fullTemp)
+                        .id(FanControlKind.sensor)
+                        .transition(modeTransition)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: 184, alignment: .topLeading)
 
             // Validation issues (if any)
             if let issue = model.validationIssues.first(where: { $0.fanIndex == fan.index }) {
@@ -125,30 +122,8 @@ struct FanEditorCard: View {
 
             Divider()
 
-            // Action bar
-            HStack(spacing: 10) {
-                Button {
-                    Task { await model.applyDraft() }
-                } label: {
-                    Label(model.isApplying ? "Applying…" : "Apply", systemImage: "checkmark.circle")
-                        .frame(minWidth: 74)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
-                .disabled(!model.canApplyDraft)
-                .accessibilityLabel("Apply fan draft to hardware")
-
-                Button("Revert") {
-                    if reduceMotion {
-                        model.revertDraft()
-                    } else {
-                        withAnimation(.spring(duration: 0.22)) {
-                            model.revertDraft()
-                        }
-                    }
-                }
-                .disabled(!model.controlDraft.isDirty)
-
+            // Anchored desktop-sheet action bar: secondary actions left, Revert & Apply right
+            HStack(spacing: 8) {
                 Button {
                     newProfileName = ""
                     saveError = nil
@@ -156,8 +131,6 @@ struct FanEditorCard: View {
                 } label: {
                     Label("Save Profile…", systemImage: "square.and.arrow.down")
                 }
-
-                Spacer()
 
                 if model.canRestoreAuto {
                     Button {
@@ -170,9 +143,38 @@ struct FanEditorCard: View {
                     }
                     .buttonStyle(.bordered)
                 }
+
+                Spacer(minLength: 8)
+
+                Button("Revert") {
+                    Motion.animate(Motion.swap, reduced: reduceMotion) {
+                        model.revertDraft()
+                    }
+                }
+                .disabled(!model.controlDraft.isDirty)
+
+                Button {
+                    applyFromPointer = Motion.isPointerActivation
+                    Task { await model.applyDraft() }
+                } label: {
+                    ZStack {
+                        Label(model.isApplying ? "Applying…" : "Apply", systemImage: "checkmark.circle")
+                            .id(model.isApplying)
+                            .transition(reduceMotion ? .identity : .opacity)
+                    }
+                    .frame(minWidth: 74)
+                    .animation(applyAnimation, value: model.isApplying)
+                }
+                .onChange(of: model.isApplying) { _, applying in
+                    if !applying { applyFromPointer = nil }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+                .disabled(!model.canApplyDraft)
+                .accessibilityLabel("Apply fan draft to hardware")
             }
 
-            // Concise disabled reason whenever Apply is blocked (avoid duplicating full top banner)
+            // Concise disabled reason whenever Apply is blocked
             if let reason = model.applyDisabledReason {
                 let displayReason: String = {
                     if model.competitorStatus.detected {
@@ -185,6 +187,7 @@ struct FanEditorCard: View {
                 }()
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle.fill")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(displayReason)
                         .font(.caption)
@@ -193,17 +196,28 @@ struct FanEditorCard: View {
                 }
             }
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        )
         .sheet(isPresented: $showSaveProfileSheet) {
             saveProfileSheet
+        }
+    }
+
+    private var modeTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        // Remove the old controls immediately. A partially visible first frame
+        // keeps the editor readable as AppKit lays out a long sensor picker.
+        return .asymmetric(
+            insertion: .modifier(active: EditorEntry(entering: true), identity: EditorEntry(entering: false)),
+            removal: .identity
+        )
+    }
+
+    private struct EditorEntry: ViewModifier {
+        let entering: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(entering ? 0.55 : 1)
+                .offset(y: entering ? 4 : 0)
         }
     }
 
@@ -222,7 +236,7 @@ struct FanEditorCard: View {
                 : "Hardware Auto has not been confirmed yet. Use Restore Auto to return owned fans to macOS Auto."
         } else if fan.mode == .systemReserved {
             icon = "lock.shield.fill"
-            iconColor = .orange
+            iconColor = Theme.warningText
             title = "System-Reserved Fan Control (Mode 3)"
             detail = fan.controlUnsupportedReason ?? "System firmware reserves control of this fan. Native Fans stays in read-only monitoring mode."
         } else if !fan.isValid {
@@ -232,12 +246,12 @@ struct FanEditorCard: View {
             detail = fan.controlUnsupportedReason ?? "Fan telemetry could not be read reliably. Manual control is paused until valid readings return."
         } else if !fan.isControllable {
             icon = "eye.fill"
-            iconColor = .orange
+            iconColor = Theme.warningText
             title = "Monitoring Only on This Mac"
             detail = fan.controlUnsupportedReason ?? "This fan does not expose a verified controllable SMC interface. Native Fans stays read-only."
         } else if model.hasForeignManualFan || model.competitorStatus.detected {
             icon = "lock.fill"
-            iconColor = .orange
+            iconColor = Theme.warningText
             if model.hasKnownCompetitorApp, let name = model.competitorStatus.competitorName {
                 title = "Draft: Auto (\(name) Active)"
                 detail = "\(name) is running. Native Fans stays passive and will not write to hardware."
@@ -245,66 +259,90 @@ struct FanEditorCard: View {
                 title = "Auto selected in draft"
                 detail = "The fan is still in Manual. Native Fans can only monitor it."
             }
+        } else if model.ownedFans.contains(fan.index) {
+            icon = "arrow.uturn.backward.circle.fill"
+            iconColor = Theme.accentText
+            title = "Auto selected in draft"
+            detail = "Click Apply to return this fan to macOS thermal control. Hardware keeps its current speed until applied."
         } else {
-            icon = "checkmark.shield.fill"
-            iconColor = Theme.accent
-            title = "Managed by macOS Thermal Controller"
-            detail = "Apple's built-in thermal curve controls fan speed automatically. Native Fans stays passive and never writes to hardware."
+            icon = "slider.horizontal.3"
+            iconColor = .secondary
+            title = "No manual override active"
+            detail = "Choose Fixed RPM or Sensor Curve to prepare a draft. Changes take effect only after you click Apply."
         }
 
-        return HStack(spacing: 12) {
+        return HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
-                .font(.title2)
+                .font(.title3)
                 .foregroundStyle(iconColor)
-            VStack(alignment: .leading, spacing: 3) {
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.callout.weight(.medium))
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12)
+        .padding(.top, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.subtleSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // AppKit otherwise uses its default thumb duration. Interpolate only the
+    // slider's presentation value. The draft and its numeric readout are exact.
+    private struct PresetSlider: View, Animatable {
+        var value: Double
+        let limits: ClosedRange<Double>
+        let onEdit: @MainActor (Double) -> Void
+
+        nonisolated var animatableData: Double {
+            get { value }
+            set { value = newValue }
+        }
+
+        var body: some View {
+            Slider(value: Binding(get: { value }, set: { onEdit($0) }), in: limits)
+                .transaction { $0.animation = nil }
+        }
     }
 
     private func fixedEditorView(rpm: Double) -> some View {
         let safeMin = fan.isValid ? fan.minRPM : 1000.0
-        let safeMax = fan.isValid ? max(fan.maxRPM, safeMin + 100.0) : 6000.0
+        let safeMax = fan.isValid ? fan.maxRPM : 6000.0
         let safeRPM = FanCurveMath.clampRPM(rpm, minRPM: safeMin, maxRPM: safeMax)
 
+        // Preserve exact hardware limits even on fans with a range like 1199–7199.
+        func targetRPM(_ value: Double) -> Double {
+            if value <= safeMin { return safeMin }
+            if value >= safeMax { return safeMax }
+            return FanCurveMath.clampRPM((value / 50).rounded() * 50, minRPM: safeMin, maxRPM: safeMax)
+        }
+
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Target Speed")
-                    .font(.subheadline.weight(.medium))
+                    .font(.callout.weight(.medium))
                 Spacer()
                 Text("\(FanReading.safeRPMText(safeRPM)) RPM")
                     .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Theme.accent)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
+                    .foregroundStyle(Theme.accentText)
             }
 
             HStack(spacing: 12) {
-                Slider(
-                    value: Binding(
-                        get: { safeRPM },
-                        set: { val in
-                            let snapped = (val / 50).rounded() * 50
-                            model.setDraftMode(.fixed(rpm: snapped), forFanIndex: fan.index)
-                        }
-                    ),
-                    in: safeMin...safeMax
-                )
+                PresetSlider(value: safeRPM, limits: safeMin...safeMax) { value in
+                    editDraft(.fixed(rpm: targetRPM(value)))
+                }
                 .tint(Theme.accent)
                 .disabled(!fan.isValid)
                 .accessibilityLabel("Fixed target RPM")
                 .accessibilityValue("\(FanReading.safeRPMText(safeRPM)) RPM")
+                .animation(reduceMotion ? nil : Motion.swap, value: presetRevision)
 
                 Stepper(
                     value: Binding(
                         get: { safeRPM },
-                        set: { model.setDraftMode(.fixed(rpm: $0), forFanIndex: fan.index) }
+                        set: { editDraft(.fixed(rpm: $0)) }
                     ),
                     in: safeMin...safeMax,
                     step: 100
@@ -316,35 +354,42 @@ struct FanEditorCard: View {
                 .accessibilityLabel("Step target RPM by 100")
             }
 
-            // Quick percentage chips
-            HStack(spacing: 8) {
+            // Quick percentage shortcuts
+            HStack(spacing: 6) {
                 ForEach([(0.0, "Min"), (0.25, "25%"), (0.5, "50%"), (0.75, "75%"), (1.0, "Max")], id: \.1) { frac, label in
-                    let target = safeMin + frac * (safeMax - safeMin)
-                    Button(label) {
-                        model.setDraftMode(.fixed(rpm: (target / 50).rounded() * 50), forFanIndex: fan.index)
+                    let target = targetRPM(safeMin + frac * (safeMax - safeMin))
+                    let isSelected = abs(safeRPM - target) < 1
+                    Button {
+                        if Motion.isPointerActivation { presetRevision &+= 1 }
+                        editDraft(.fixed(rpm: target))
+                    } label: {
+                        Text(label)
+                            .foregroundStyle(isSelected ? Theme.accentText : .primary)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(!fan.isValid)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Text("\(FanReading.safeRPMText(fan.minRPM))–\(FanReading.safeRPMText(fan.maxRPM)) RPM")
-                    .font(.caption2.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(.top, 2)
     }
 
     private func sensorEditorView(sensorId: String, startTemp: Double, fullTemp: Double) -> some View {
         let currentSensor = model.sensors.first { $0.id == sensorId }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 Text("Sensor")
-                    .font(.subheadline.weight(.medium))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 Picker("Sensor", selection: Binding(
                     get: { sensorId },
                     set: { newId in
-                        model.setDraftMode(.sensor(sensorId: newId, startTemp: startTemp, fullTemp: fullTemp), forFanIndex: fan.index)
+                        editDraft(.sensor(sensorId: newId, startTemp: startTemp, fullTemp: fullTemp))
                     }
                 )) {
                     ForEach(model.sensors) { sensor in
@@ -356,7 +401,7 @@ struct FanEditorCard: View {
                 .accessibilityLabel("Temperature sensor for fan curve")
             }
 
-            HStack(spacing: 18) {
+            HStack(spacing: 20) {
                 HStack(spacing: 6) {
                     Text("Start ramp")
                         .font(.caption)
@@ -365,14 +410,14 @@ struct FanEditorCard: View {
                         value: Binding(
                             get: { startTemp },
                             set: { val in
-                                model.setDraftMode(.sensor(sensorId: sensorId, startTemp: val, fullTemp: fullTemp), forFanIndex: fan.index)
+                                editDraft(.sensor(sensorId: sensorId, startTemp: val, fullTemp: fullTemp))
                             }
                         ),
                         in: SafetyPolicyConstants.minCurveTemp...SafetyPolicyConstants.maxCurveTemp,
                         step: 1
                     ) {
                         Text("\(FanReading.safeTempIntText(startTemp)) °C")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
+                            .font(.callout.weight(.medium).monospacedDigit())
                             .frame(minWidth: 44, alignment: .trailing)
                     }
                     .accessibilityLabel("Ramp start temperature")
@@ -387,14 +432,14 @@ struct FanEditorCard: View {
                         value: Binding(
                             get: { fullTemp },
                             set: { val in
-                                model.setDraftMode(.sensor(sensorId: sensorId, startTemp: startTemp, fullTemp: val), forFanIndex: fan.index)
+                                editDraft(.sensor(sensorId: sensorId, startTemp: startTemp, fullTemp: val))
                             }
                         ),
                         in: SafetyPolicyConstants.minCurveTemp...SafetyPolicyConstants.maxCurveTemp,
                         step: 1
                     ) {
                         Text("\(FanReading.safeTempIntText(fullTemp)) °C")
-                            .font(.subheadline.weight(.medium).monospacedDigit())
+                            .font(.callout.weight(.medium).monospacedDigit())
                             .frame(minWidth: 44, alignment: .trailing)
                     }
                     .accessibilityLabel("Full speed temperature")
@@ -412,18 +457,24 @@ struct FanEditorCard: View {
                 sensorName: currentSensor?.name ?? sensorId
             )
         }
+        .padding(.top, 2)
     }
 
     private var saveProfileSheet: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Save Draft as Profile")
-                .font(.headline)
-            Text("Profiles store per-fan rules in portable JSON and can be switched in one click.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Save Draft as Profile")
+                    .font(.headline)
+                Text("Save the current fan settings so you can switch to them in one click.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
 
-            TextField("Profile name (e.g. Quiet Desk)", text: $newProfileName)
-                .textFieldStyle(.roundedBorder)
+            Form {
+                TextField("Profile name", text: $newProfileName, prompt: Text("e.g. Quiet Desk"))
+                    .textFieldStyle(.roundedBorder)
+            }
+            .formStyle(.columns)
 
             if let saveError {
                 Text(saveError)
@@ -449,6 +500,6 @@ struct FanEditorCard: View {
             }
         }
         .padding(20)
-        .frame(width: 340)
+        .frame(width: 360)
     }
 }

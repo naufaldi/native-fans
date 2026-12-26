@@ -5,6 +5,13 @@ import FanCore
 
 struct DashboardView: View {
     @Bindable var model: NativeFansModel
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+
+    private let rightColumnWidth: CGFloat = 266
+
+    private var reduceMotion: Bool {
+        Motion.isReduced(systemReduceMotion)
+    }
 
     private var highlightSensors: [ThermalSensorReading] {
         let preferredIDs = [
@@ -32,8 +39,8 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 12) {
                 if model.competitorStatus.detected {
                     competitorBanner
                 } else if let readOnlyReason = model.allFansReadOnlyReason {
@@ -42,6 +49,11 @@ struct DashboardView: View {
 
                 ForEach(model.notices) { notice in
                     noticeBanner(notice)
+                        .transition(
+                            reduceMotion
+                                ? .identity
+                                : .modifier(active: NoticeCollapse(visible: false), identity: NoticeCollapse(visible: true))
+                        )
                 }
 
                 if !model.hasCompletedInitialRead {
@@ -50,20 +62,26 @@ struct DashboardView: View {
                         Text("Reading fans and thermal sensors…")
                             .foregroundStyle(.secondary)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 160)
+                    .frame(maxWidth: .infinity, minHeight: 200)
                 } else if let hardwareError = model.hardwareError {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: 0) {
                         hardwareErrorState(hardwareError)
-                            .frame(maxWidth: .infinity)
-                        thermalSnapshotCard
-                            .frame(width: 248)
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                            .padding(.trailing, 18)
+                        Divider()
+                        keyTemperaturesColumn
+                            .frame(width: rightColumnWidth, alignment: .topLeading)
+                            .padding(.leading, 18)
                     }
                 } else if model.hasNoFans {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: 0) {
                         emptyFansState
-                            .frame(maxWidth: .infinity)
-                        thermalSnapshotCard
-                            .frame(width: 248)
+                            .frame(maxWidth: .infinity, minHeight: 240)
+                            .padding(.trailing, 18)
+                        Divider()
+                        keyTemperaturesColumn
+                            .frame(width: rightColumnWidth, alignment: .topLeading)
+                            .padding(.leading, 18)
                     }
                 } else {
                     if model.fans.count > 1 {
@@ -73,26 +91,45 @@ struct DashboardView: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
 
                     if let fan = model.fans.first(where: { $0.index == model.selectedFanIndex }) ?? model.fans.first {
-                        // Top architectural airflow hero card
-                        FanHeroCard(model: model, fan: fan)
+                        FanHeroCard(model: model, fan: fan, rightColumnWidth: rightColumnWidth)
 
-                        // Bottom asymmetric workspace: Control Composer (left) + Thermal Snapshot (right)
-                        HStack(alignment: .top, spacing: 14) {
+                        Divider()
+
+                        HStack(alignment: .top, spacing: 0) {
                             FanEditorCard(model: model, fan: fan)
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .padding(.trailing, 16)
 
-                            thermalSnapshotCard
-                                .frame(width: 248)
+                            Divider()
+
+                            keyTemperaturesColumn
+                                .frame(width: rightColumnWidth, alignment: .topLeading)
+                                .padding(.leading, 16)
                         }
                     }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
         }
-        .background(Theme.canvasBackground)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    // MARK: - Inline Banners (flat single tinted surface, no border stack)
+
+    /// Clip the fading message at the edge of the space left by the rising fan controls.
+    private struct NoticeCollapse: ViewModifier {
+        let visible: Bool
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(visible ? 1 : 0)
+                .mask { Rectangle().scaleEffect(x: 1, y: visible ? 1 : 0, anchor: .top) }
+        }
     }
 
     private var competitorBanner: some View {
@@ -109,7 +146,7 @@ struct DashboardView: View {
         return HStack(spacing: 12) {
             Image(systemName: "exclamationmark.shield.fill")
                 .font(.title3)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.warningText)
             VStack(alignment: .leading, spacing: 2) {
                 Text(headline)
                     .font(.subheadline.weight(.semibold))
@@ -124,109 +161,16 @@ struct DashboardView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.30), lineWidth: 1)
-        )
-    }
-
-    private func noticeBanner(_ notice: SafetyNotice) -> some View {
-        let color: Color = notice.severity == .error ? .red : (notice.severity == .warning ? .orange : Theme.accent)
-        let icon = notice.severity == .error ? "xmark.octagon.fill" : (notice.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle.fill")
-        return HStack(spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(notice.title)
-                    .font(.caption.weight(.semibold))
-                Text(notice.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button {
-                model.dismissNotice(id: notice.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss notice")
-        }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    private var thermalSnapshotCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Thermal Snapshot")
-                    .font(.headline)
-                Spacer()
-                Button("All \(model.sensors.count)") {
-                    model.selectedTab = .sensors
-                }
-                .buttonStyle(.plain)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            }
-
-            if highlightSensors.isEmpty {
-                Text("No temperature sensors available.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 10) {
-                    ForEach(highlightSensors) { sensor in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(sensor.name)
-                                    .font(.caption.weight(sensor.isComputed ? .semibold : .regular))
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                Spacer(minLength: 6)
-                                Text(String(format: "%.1f °C", sensor.celsius))
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(Theme.temperatureColor(sensor.celsius))
-                            }
-                            GeometryReader { g in
-                                let frac = min(max((sensor.celsius - 20) / 80, 0.05), 1.0)
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.secondary.opacity(0.13))
-                                    Capsule()
-                                        .fill(Theme.temperatureColor(sensor.celsius))
-                                        .frame(width: g.size.width * frac)
-                                }
-                            }
-                            .frame(height: 4)
-                        }
-                        .help(sensor.rawName)
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Theme.cardBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        )
+        .padding(.vertical, 10)
+        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private func monitoringOnlyBanner(reason: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "lock.shield.fill")
                 .font(.title3)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.warningText)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Monitoring only on this Mac")
                     .font(.subheadline.weight(.semibold))
@@ -236,58 +180,118 @@ struct DashboardView: View {
             }
             Spacer()
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.30), lineWidth: 1)
-        )
+        .background(Color.orange.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func hardwareErrorState(_ errorMessage: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: "exclamationmark.octagon.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(.red)
-            Text("Unable to read fan telemetry")
-                .font(.headline)
-            Text(errorMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Text("Fan control is disabled while SMC fan readings are unavailable. Live temperature sensors remain active.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
+    private func noticeBanner(_ notice: SafetyNotice) -> some View {
+        let color: Color = notice.severity == .error ? .red : (notice.severity == .warning ? Theme.warningText : Theme.accentText)
+        let icon = notice.severity == .error ? "xmark.octagon.fill" : (notice.severity == .warning ? "exclamationmark.triangle.fill" : "info.circle.fill")
+        return HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(notice.title)
+                    .font(.callout.weight(.semibold))
+                Text(notice.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                Motion.animate(Motion.content, reduced: reduceMotion) {
+                    model.dismissNotice(id: notice.id)
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss notice")
         }
-        .frame(maxWidth: .infinity, minHeight: 200)
-        .padding(24)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.red.opacity(0.3), lineWidth: 1)
-        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    // MARK: - Key Temperatures Column (flat, aligned values)
+
+    private var keyTemperaturesColumn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Key Temperatures")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("All \(model.sensors.count)") {
+                    model.selectedTab = .sensors
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
+
+            if highlightSensors.isEmpty {
+                Text("No temperature sensors available.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 13) {
+                    ForEach(highlightSensors) { sensor in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(sensor.name)
+                                    .font(.callout)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer(minLength: 4)
+                                Text(String(format: "%.1f °C", sensor.celsius))
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundStyle(Theme.temperatureTextColor(sensor.celsius))
+                                    .frame(width: 58, alignment: .trailing)
+                            }
+                            GeometryReader { g in
+                                let frac = min(max((sensor.celsius - 20) / 80, 0.05), 1.0)
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.secondary.opacity(0.15))
+                                    Capsule()
+                                        .fill(Theme.temperatureColor(sensor.celsius))
+                                        .frame(width: g.size.width * frac)
+                                }
+                            }
+                            .frame(height: 3.5)
+                        }
+                        .help("\(sensor.name) (\(sensor.rawName))")
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Edge States (ContentUnavailableView, no card frames)
+
+    private func hardwareErrorState(_ errorMessage: String) -> some View {
+        ContentUnavailableView {
+            Label {
+                Text("Unable to read fan telemetry")
+            } icon: {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .foregroundStyle(.red)
+            }
+        } description: {
+            Text("\(errorMessage)\nFan control is disabled while SMC fan readings are unavailable. Live temperature sensors remain active.")
+        }
     }
 
     private var emptyFansState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "wind")
-                .font(.system(size: 34))
-                .foregroundStyle(.secondary)
-            Text("No controllable fans found on this Mac")
-                .font(.headline)
+        ContentUnavailableView {
+            Label("No controllable fans found on this Mac", systemImage: "wind")
+        } description: {
             Text("Fanless Macs such as MacBook Air do not expose SMC fan keys. Live temperature monitoring remains available.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 200)
-        .padding(24)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Theme.border, lineWidth: 1)
-        )
     }
 }

@@ -268,7 +268,7 @@ struct NativeFansApp: App {
     var body: some Scene {
         Window("Native Fans", id: "main") {
             MainContentView(model: model)
-                .frame(minWidth: 940, idealWidth: 980, minHeight: 610, idealHeight: 640)
+                .frame(minWidth: 780, idealWidth: 880, minHeight: 470, idealHeight: 535)
                 .onAppear {
                     let runtime = AppRuntime.shared
                     #if DEBUG
@@ -297,8 +297,27 @@ struct NativeFansApp: App {
                     }
                 }
         }
-        .defaultSize(width: 980, height: 640)
+        .defaultSize(width: 880, height: 535)
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .commands {
+            CommandMenu("Navigate") {
+                Button("Control") {
+                    model.selectedTab = .dashboard
+                }
+                .keyboardShortcut("1", modifiers: .command)
+
+                Button("Sensors") {
+                    model.selectedTab = .sensors
+                }
+                .keyboardShortcut("2", modifiers: .command)
+
+                Button("Profiles") {
+                    model.selectedTab = .profiles
+                }
+                .keyboardShortcut("3", modifiers: .command)
+            }
+        }
 
         MenuBarExtra {
             MenuBarContentView(
