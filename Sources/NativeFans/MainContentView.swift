@@ -6,6 +6,7 @@ import FanCore
 struct MainContentView: View {
     @Bindable var model: NativeFansModel
     @State var pendingDeleteProfile: FanProfile?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -20,6 +21,7 @@ struct MainContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .frame(minWidth: 780, minHeight: 470)
+        .background(Theme.lightSurfaceOverride, ignoresSafeAreaEdges: .all)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ToolbarSectionControl(selection: $model.selectedTab)
@@ -36,6 +38,8 @@ struct MainContentView: View {
                 .help("Control & Test")
             }
         }
+        // Let the white canvas extend behind the toolbar without replacing the dark material.
+        .toolbarBackground(colorScheme == .light ? .hidden : .automatic, for: .windowToolbar)
         .sheet(isPresented: $model.showControlAccessSheet) {
             ControlAccessSheet(model: model)
         }

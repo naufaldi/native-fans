@@ -121,6 +121,7 @@ struct MenuBarContentView: View {
             .padding(.vertical, 8)
             .frame(width: 272)
             .fixedSize(horizontal: false, vertical: true)
+            .background(Theme.lightSurfaceOverride, ignoresSafeAreaEdges: .all)
             .focusable()
             .focusEffectDisabled()
             .focused($isMenuFocused)

@@ -51,6 +51,20 @@ enum Theme {
             : NSColor(red: 0.04, green: 0.25, blue: 0.22, alpha: 0.09)
     })
 
+    /// Solid pure white (#FFFFFF) surface fill in light mode; transparent in dark mode
+    /// so macOS renders its standard dark window background and popover material.
+    static let lightSurfaceOverride = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? .clear : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    })
+
+    /// Surface-matching keyline color (pure white in light mode, system window
+    /// background in dark mode) for small markers over the dashboard canvas.
+    static let surfaceKeyline = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? .windowBackgroundColor : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    })
+
     static func temperatureColor(_ celsius: Double) -> Color {
         if celsius >= 80 {
             return Color(nsColor: NSColor(name: nil) { appearance in

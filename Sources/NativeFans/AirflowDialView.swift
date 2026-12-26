@@ -80,7 +80,7 @@ struct AirflowDialView: View {
                 Circle()
                     .fill(Color.primary)
                     .frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                    .overlay(Circle().stroke(Theme.surfaceKeyline, lineWidth: 1.5))
                     .offset(x: cos(rad) * radius, y: sin(rad) * radius)
             }
 
