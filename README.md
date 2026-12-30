@@ -1,18 +1,38 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/naufaldi/native-fans/main/Resources/AppIcon.png" width="108" height="108" alt="">
+  <img src="https://raw.githubusercontent.com/naufaldi/native-fans/v0.2.0/Resources/AppIcon.png" width="108" height="108" alt="Native Fans app icon">
 </p>
 <h1 align="center">Native Fans</h1>
-<p align="center">Live fan speeds, temperature curves, and saved profiles for Apple silicon MacBooks.</p>
+<p align="center">Fan speeds, live temperatures and saved profiles in your Mac’s menu bar.</p>
 
-Native Fans is a SwiftUI menu bar app. You can check RPM and temperature without administrator access. It starts in monitoring mode and leaves the current fan settings alone.
+[Download for Apple silicon](https://github.com/naufaldi/native-fans/releases/download/v0.2.0/NativeFans-0.2.0-macOS-arm64.zip) · [Install](#install) · [Compatibility](#compatibility) · [Build from source](#build-from-source)
 
-[Download a release](https://github.com/naufaldi/native-fans/releases) · [Build from source](#build-from-source) · [How control works](#how-control-works)
+Native Fans is a SwiftUI app for Apple silicon Macs running macOS 14 or later. Monitoring starts without administrator access. You can save fixed speeds or temperature curves as profiles and switch between them from the menu bar. **Manual fan control is experimental.**
 
 ![Native Fans in light mode with macOS Auto active and a draft CPU temperature curve using simulated readings](https://raw.githubusercontent.com/naufaldi/native-fans/v0.2.0/docs/dashboard.png)
 
 Use **Control** (⌘1) to edit a fan, **Sensors** (⌘2) to search temperatures, and **Profiles** (⌘3) to manage presets. The example above uses simulated readings.
 
 macOS can stop the fan entirely when the Mac is cool. A reading of 0 RPM in Auto can be normal even when the minimum manual speed is higher.
+
+## Install
+
+**Updating?** Return any fans you control to Auto, confirm the change and quit Native Fans first. Replace the existing app in its current folder to avoid duplicate Spotlight results. Your saved profiles stay in place.
+
+1. Save the [Native Fans 0.2.0 app ZIP](https://github.com/naufaldi/native-fans/releases/download/v0.2.0/NativeFans-0.2.0-macOS-arm64.zip) and its [SHA-256 checksum](https://github.com/naufaldi/native-fans/releases/download/v0.2.0/NativeFans-0.2.0-macOS-arm64.zip.sha256) in **Downloads**. GitHub’s **Source code** archives contain the files for building the app yourself.
+2. Open Terminal and check the ZIP before you open it.
+
+   ```sh
+   cd ~/Downloads
+   shasum -a 256 -c NativeFans-0.2.0-macOS-arm64.zip.sha256
+   ```
+
+   Continue only when you see `NativeFans-0.2.0-macOS-arm64.zip: OK`.
+
+3. In Finder, double-click the ZIP and open the **Native Fans** folder. Select just **NativeFans.app** and press ⌘C.
+4. For a new install, press ⇧⌘H and open **Applications** in your home folder (`~/Applications`). Create the folder if needed. For an update, open the folder with your existing app. [Press ⌥⌘V to move the app here](https://support.apple.com/en-us/102650) and choose **Replace** if prompted.
+5. Open the installed app. You can find it again by searching for **NativeFans** in Spotlight. The app starts in monitoring mode without changing your fan settings.
+
+The app is ad hoc signed and has no Developer ID signature or Apple notarization. [macOS may block it from opening](https://support.apple.com/en-us/102445). You can [build from the tagged source](#build-from-source) without changing your security settings.
 
 ## Compatibility
 
@@ -39,12 +59,6 @@ To check your Mac without changing fan settings, open **Control** and **Sensors*
 
 Native Fans uses undocumented AppleSMC and IOHID interfaces. It leaves firmware protections in place. Intel Macs are outside the scope of this build.
 
-## Get the app
-
-Download the Apple silicon ZIP and its matching `.sha256` file from the [release page](https://github.com/naufaldi/native-fans/releases). To check the archive, run the checksum command in the release notes from the folder containing both files.
-
-Unzip the archive and move `NativeFans.app` to your Applications folder. The app is ad hoc signed. It has no Developer ID signature or Apple notarization, so [macOS may block the download](https://support.apple.com/en-us/102445). You can build a local copy from the tagged source without changing your security settings.
-
 ## Build from source
 
 Use Xcode 16 or later with the Swift 6 toolchain. The package has no external dependencies. Run these commands from Terminal.
@@ -53,8 +67,10 @@ Use Xcode 16 or later with the Swift 6 toolchain. The package has no external de
 git clone --branch v0.2.0 https://github.com/naufaldi/native-fans.git
 cd native-fans
 scripts/build-app.sh
-open build/NativeFans.app
+open -R build/NativeFans.app
 ```
+
+Finder selects the built app. Move it to your Applications folder as described in [Install](#install) to keep one searchable copy.
 
 The build script assembles the icon, app, read-only probe, and control helper. It signs the helper first, stores its SHA-256 digest inside the app, and then signs and verifies the whole bundle. Use the bundle for fan control so the helper and its digest are present.
 
@@ -89,6 +105,8 @@ swift test
 scripts/check-write-isolation.sh
 build/NativeFans.app/Contents/MacOS/nativefans-probe --json
 ```
+
+The development command above uses the app in `build`. After moving it to your Applications folder, use the [installed probe](#compatibility) instead.
 
 The tests simulate fan hardware. The probe reports `0` for Auto, `1` for manual, `3` for system-reserved mode and `-1` for unknown. The `canControlAnyFan` field means a fan exposes recognized control keys. It cannot confirm write permission or identify which app set a manual speed. The app checks current ownership and CPU readings separately.
 
